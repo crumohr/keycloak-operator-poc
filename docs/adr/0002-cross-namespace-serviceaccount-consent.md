@@ -1,10 +1,10 @@
 # ADR 0002 – ServiceAccounts in other namespaces, bound by consent
 
-Status: accepted; amended 2026-09-30 (Amendment 1)
-Date: 2026-09-28
-Supersedes: the namespace rules of ADR 0001 ("no namespace field", "subject from
-`metadata.namespace`", "ServiceAccount must exist in the CR's namespace", review outcome 5).
-The Admin API v2 fields and the secretless guards of ADR 0001 stay.
+- **Status:** accepted; amended 2026-09-30 (Amendment 1)
+- **Date:** 2026-09-28
+- **Supersedes:** the namespace rules of ADR 0001 ("no namespace field", "subject from
+  `metadata.namespace`", "ServiceAccount must exist in the CR's namespace", review outcome 5).
+  The Admin API v2 fields and the secretless guards of ADR 0001 stay.
 
 ## Context
 
@@ -14,8 +14,8 @@ the immutable `spec.keycloakCRName` in the client CR's own namespace
 fork; `KeycloakClientSpec.java:30-33`).
 Client CRs therefore sit in an operator-admin namespace (`keycloak`) while workloads run
 elsewhere (`orders`). ADR 0001 only allowed ServiceAccounts of the CR's own namespace, which
-made the feature useless in that topology. PLAN §14 assumed the CR lives in the workload's
-namespace; its goal still holds and is restated here: a CR author must not be able to bind a
+made the feature useless in that topology. The original plan assumed the CR lives in the
+workload's namespace; its goal still holds and is restated here: a CR author must not be able to bind a
 workload of another namespace without that workload's consent.
 
 Upstream precedent for consent by the referenced object: a Secret used by `secretRef` must carry
@@ -107,7 +107,6 @@ metadata:
   ServiceAccount. New E2E cases: no consent (no client, token rejected), consent granted
   (token issued), consent withdrawn (client disabled, token rejected), consent restored,
   ServiceAccount re-created without annotation, RoleBinding removed.
-- PLAN §14 is amended accordingly.
 
 ## Amendment 1 (2026-09-30): consent names the realm; enforcement follows the applied binding
 

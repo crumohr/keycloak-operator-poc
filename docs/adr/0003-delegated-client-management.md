@@ -1,13 +1,13 @@
 # ADR 0003 – Application teams manage their own service clients, within a platform grant
 
-Status: proposed (design only, nothing implemented; a follow-up to the fork commits).
-Fourth draft, 2026-10-01, after three reviews; amended by ADR 0004 for user clients.
-Date: 2026-09-30
-Base: the fork (ADR 0001, ADR 0002 with Amendments 1 and 2)
-Evidence: upstream PR
-[keycloak/keycloak#45316](https://github.com/keycloak/keycloak/pull/45316), issues
-[#44613](https://github.com/keycloak/keycloak/issues/44613) and
-[#52630](https://github.com/keycloak/keycloak/issues/52630)
+- **Status:** proposed (design only, nothing implemented; a follow-up to the fork commits).
+  Fourth draft, 2026-10-01, after three reviews; amended by ADR 0004 for user clients.
+- **Date:** 2026-09-30
+- **Base:** the fork (ADR 0001, ADR 0002 with Amendments 1 and 2)
+- **Evidence:** upstream PR
+  [keycloak/keycloak#45316](https://github.com/keycloak/keycloak/pull/45316), issues
+  [#44613](https://github.com/keycloak/keycloak/issues/44613) and
+  [#52630](https://github.com/keycloak/keycloak/issues/52630)
 
 ## Context
 

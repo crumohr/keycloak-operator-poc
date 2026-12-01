@@ -1,4 +1,4 @@
-# Security review (Phase 6)
+# Security review
 
 Two independent adversarial reviews on 2026-09-28 (AI-assisted), blind to the implementers'
 reasoning. Every finding was verified in the code before deciding.

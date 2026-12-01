@@ -75,7 +75,7 @@ interval, short in this PoC's deployment).
 ## Architecture
 
 ```text
-┌──────────── Namespace: keycloak ─────────────┐   ┌──────── Namespace: orders ────────┐
+┌──────────── Namespace: keycloak ──────────────┐   ┌──────── Namespace: orders ────────┐
 │                                               │   │                                   │
 │  KeycloakOIDCClient/orders-api                │   │  ServiceAccount/orders-api        │
 │    auth.method: federated-jwt                 │   │    annotation: allowed-oidc-client│
@@ -122,12 +122,12 @@ expiry, and finds the client by the token's subject.
 ## Usage
 
 ```bash
-git clone --recurse-submodules <repository>
-cd <repository>
-./mvnw clean verify                        # full PoC; the KIND cluster is removed afterwards
-./mvnw -Pdev clean verify                  # keep the KIND cluster for kubectl inspection
-./mvnw -Pskip-keycloak verify              # reuse the previously built Keycloak and Operator images
-./mvnw -Pskip-keycloak -Pextended verify   # additionally run the token-renewal test (about eight minutes longer)
+git clone --recurse-submodules https://github.com/crumohr/keycloak-operator-poc.git
+cd keycloak-operator-poc
+./mvnw clean verify                             # full PoC; the KIND cluster is removed afterwards
+./mvnw -Pdev clean verify                       # keep the KIND cluster for kubectl inspection
+./mvnw -Pskip-keycloak verify                   # reuse the previously built Keycloak and Operator images
+./mvnw -Pskip-keycloak -Pextended verify        # additionally run the token-renewal test (about eight minutes longer)
 ./mvnw -pl keycloak-build -Pfork-tests verify   # the Keycloak fork's own tests (no cluster, no Docker)
 ```
 
@@ -252,7 +252,7 @@ From the adversarial review in [docs/security-review.md](docs/security-review.md
 - The token-renewal test (`-Pextended`) failed once in four local runs: the kubelet did not
   rotate the projected token within 18 minutes although the Pod and the kubelet were healthy,
   so the demo ran into its expired token. In the passing runs the kubelet rotated after
-  480–540 s. Unresolved; if it recurs in CI, capture the kubelet log at higher verbosity.
+  480–540 s. Unresolved; the nightly `renewal.yml` runs it with kubelet verbosity 4 to catch a recurrence.
 
 ## Relationship to upstream Keycloak
 
@@ -264,7 +264,7 @@ plus four commits on `poc/kubernetes-workload-identity`, written to be proposed 
    stored the client from the v2 payload and lost their changes; only the fields an
    executor changed are applied, and v2's default of full scope off is unchanged.
    An upstream bug fix independent of the other three commits (related to
-   keycloak#47576, which is about evaluation input only).
+   [keycloak#47576](https://github.com/keycloak/keycloak/issues/47576), which is about evaluation input only).
 2. **Admin v2: support federated client authentication** – `identityProvider` and `subject`
    on `OIDCClientRepresentation.Auth`, mapped to the `jwt.credential.*` attributes the
    `federated-jwt` authenticator reads, validation, no secret exposed for federated clients,

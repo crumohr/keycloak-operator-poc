@@ -1,9 +1,9 @@
 # ADR 0001 – Federated client authentication in Admin API v2 and the `KeycloakOIDCClient` CRD
 
-Status: accepted with the changes from the review (see "Review outcome")
-Date: 2026-09-28
-Base: `keycloak/keycloak` `main` at `6688a3d` (rebased onto `c49922556b`, 1 December 2026)
-Evidence: two independent code research passes over the Keycloak tree; no disagreement on facts
+- **Status:** accepted with the changes from the review (see "Review outcome")
+- **Date:** 2026-09-28
+- **Base:** `keycloak/keycloak` `main` at `6688a3d` (rebased onto `c49922556b`, 1 December 2026)
+- **Evidence:** two independent code research passes over the Keycloak tree; no disagreement on facts
 
 ## Context
 
@@ -95,7 +95,7 @@ spec:
 - `identityProvider` stays user-settable: identity providers are realm configuration owned by
   realm administrators, not by CR authors.
 
-The PLAN's candidate `method: federated` is replaced by the existing provider id
+The original plan's candidate `method: federated` is replaced by the existing provider id
 `federated-jwt`, because `Auth.method` takes provider ids everywhere else.
 
 ### Out of the CRD

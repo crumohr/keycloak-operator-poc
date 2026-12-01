@@ -1,12 +1,12 @@
 # ADR 0004 – Delegated clients that log users in
 
-Status: draft (design only, nothing implemented), revised after two reviews
-Date: 2026-10-01
-Amends: ADR 0003 (delegated service clients), which the same review accepted: a grant gains the
-mutable `userClients` block, for user clients loss of coverage deletes instead of disabling,
-every delegated client may define client roles under the name rule of decision 6, and the role
-scope mappings of ADR 0003 decision 3 become the union of decision 5
-Base: the fork
+- **Status:** draft (design only, nothing implemented), revised after two reviews
+- **Date:** 2026-10-01
+- **Amends:** ADR 0003 (delegated service clients): a grant gains the
+  mutable `userClients` block, for user clients loss of coverage deletes instead of disabling,
+  every delegated client may define client roles under the name rule of decision 6, and the role
+  scope mappings of ADR 0003 decision 3 become the union of decision 5
+- **Base:** the fork
 
 ## Context
 
@@ -37,7 +37,7 @@ Base: the fork
    right executors (`full-scope-disabled`, `pkce-enforcer`, `reject-implicit-grant`,
    `secure-redirect-uris-enforcer`), and Admin API v2 triggers them on create and update. But it runs
    them on a temporary classic representation (`rest/admin-v2/services/.../ClientResourceTypeProvider.java:192-200`,
-   `getProposedOldRepresentation` at `:452-467`, referring to keycloak#47576) and then builds the
+   `getProposedOldRepresentation` at `:452-467`, referring to [keycloak#47576](https://github.com/keycloak/keycloak/issues/47576)) and then builds the
    stored client from its own v2 representation (`schema.populate`, `:211`); `setupClientDefaults`
    copies neither `fullScopeAllowed` nor the PKCE setting (`OIDCLoginProtocolFactory.java:733-760`).
    The executors' changes were therefore lost for clients written through Admin API v2. The fork's
