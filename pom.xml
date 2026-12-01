@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>de.taures.poc.keycloak</groupId>
+    <artifactId>keycloak-workload-identity-poc</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>Keycloak Kubernetes Workload Identity PoC</name>
+
+    <!-- Keycloak is deliberately not a module: it owns its own reactor and is built by keycloak-build. -->
+    <modules>
+        <module>keycloak-build</module>
+        <module>demo-app</module>
+        <module>integration-tests</module>
+    </modules>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <maven.compiler.release>21</maven.compiler.release>
+
+        <!-- Container images built locally and loaded into KIND; shared by all modules. -->
+        <images.tag>${project.version}</images.tag>
+        <keycloak.image>keycloak-poc/keycloak:${images.tag}</keycloak.image>
+        <operator.image.group>keycloak-poc</operator.image.group>
+        <operator.image>${operator.image.group}/keycloak-operator:${images.tag}</operator.image>
+        <demo.image>keycloak-poc/orders-api:${images.tag}</demo.image>
+
+        <!--
+            Quarkus version of the pinned Keycloak source tree. The drift check below fails the
+            build when this value no longer matches the <quarkus.version> in ${keycloak.dir}/pom.xml.
+        -->
+        <quarkus.version>3.40.1.2</quarkus.version>
+
+        <!-- Profile switches, read by the modules. -->
+        <skip.keycloak.build>false</skip.keycloak.build>
+        <kind.keep>false</kind.keep>
+        <kind.skip>false</kind.skip>
+    </properties>
+
+    <build>
+        <plugins>
+            <!--
+                Quarkus version drift check: the BOM import in demo-app cannot be computed at build
+                time, so the single source of truth is compared against ${keycloak.dir}/pom.xml in
+                the validate phase of every module.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>3.5.0</version>
+                <executions>
+                    <execution>
+                        <id>quarkus-version-drift</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <phase>validate</phase>
+                        <configuration>
+                            <rules>
+                                <evaluateBeanshell>
+                                    <message>Quarkus version drift: the quarkus.version property is ${quarkus.version} but does not match the &lt;quarkus.version&gt; declared in ${keycloak.dir}/pom.xml. Align the root POM with the pinned Keycloak source tree.</message>
+                                    <condition><![CDATA[
+String kcPom = new String(java.nio.file.Files.readAllBytes(new java.io.File("${keycloak.dir}/pom.xml").toPath()), "UTF-8");
+String kcPomWithoutComments = kcPom.replaceAll("(?s)<!--.*?-->", "");
+String kcVersion = null;
+java.util.regex.Matcher pm = java.util.regex.Pattern.compile("(?s)<properties\\b[^>]*>(.*?)</properties>").matcher(kcPomWithoutComments);
+while (pm.find() && kcVersion == null) {
+    java.util.regex.Matcher m = java.util.regex.Pattern.compile("<quarkus[.]version>([^<]*)</quarkus[.]version>").matcher(pm.group(1));
+    if (m.find()) { kcVersion = m.group(1).trim(); }
+}
+if (kcVersion != null && kcVersion.equals("${quarkus.version}")) { return Boolean.TRUE; }
+String found = (kcVersion == null ? "(no <quarkus.version> element found inside a <properties> block)" : kcVersion);
+System.out.println("Quarkus version drift: the root POM property quarkus.version=${quarkus.version} does not match the <quarkus.version>" + found + "</quarkus.version> declared in ${keycloak.dir}/pom.xml");
+return Boolean.FALSE;
+]]></condition>
+                                </evaluateBeanshell>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <!--
+            keycloak.dir points at the Keycloak source tree. A worktree has no populated submodule, so
+            .worktrees.json sets it as a JVM system property in the untracked .mvn/jvm.config; this
+            profile supplies the default only when nothing else did.
+        -->
+        <profile>
+            <id>default-keycloak-dir</id>
+            <activation>
+                <property>
+                    <name>!keycloak.dir</name>
+                </property>
+            </activation>
+            <properties>
+                <keycloak.dir>${maven.multiModuleProjectDirectory}/keycloak</keycloak.dir>
+            </properties>
+        </profile>
+
+        <!-- Keep the KIND cluster after the build for kubectl inspection. -->
+        <profile>
+            <id>dev</id>
+            <properties>
+                <kind.keep>true</kind.keep>
+            </properties>
+        </profile>
+
+        <!-- Reuse previously built Keycloak and Operator artifacts and images. -->
+        <profile>
+            <id>skip-keycloak</id>
+            <properties>
+                <skip.keycloak.build>true</skip.keycloak.build>
+            </properties>
+        </profile>
+
+        <!-- Run against the cluster of the current kubectl context instead of KIND. -->
+        <profile>
+            <id>external-cluster</id>
+            <properties>
+                <kind.skip>true</kind.skip>
+            </properties>
+        </profile>
+    </profiles>
+</project>

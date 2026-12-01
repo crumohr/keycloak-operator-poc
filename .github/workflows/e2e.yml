@@ -1,0 +1,76 @@
+name: e2e
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # The nested Keycloak reactor build of ./mvnw clean verify passes -DskipTests,
+  # so the fork's own tests never run in the e2e job. -Pfork-tests
+  # (keycloak-build/pom.xml) builds the needed Keycloak modules and runs the two
+  # sets that need no cluster: the operator's unit tests (excluding the
+  # testsuite/integration classes) and the Admin v2 tests the fork touches.
+  # It reuses the Maven cache; the e2e command below stays as a developer runs it.
+  fork-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      # The inner reactor build compiles most of the Keycloak server; remove the
+      # preinstalled toolchains the build never touches to make room.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
+      - name: Checkout (with submodules)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - name: Set up JDK 25 (Temurin)
+        # Upstream Keycloak CI builds the reactor with Temurin 25.
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      # Same command a developer runs; needs no Docker: the tests start the
+      # Keycloak distribution server and a standalone kube-apiserver themselves.
+      - name: Fork tests
+        run: ./mvnw --batch-mode -pl keycloak-build -Pfork-tests verify
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      # The Keycloak reactor build, the server and operator images, the KIND
+      # node image and the recursive submodule checkout together need more
+      # than the ~14 GB a stock runner has free. Remove preinstalled toolchains
+      # the build never touches to make room (about 10 GB).
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
+      - name: Checkout (with submodules)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - name: Set up JDK 25 (Temurin)
+        # Upstream Keycloak CI builds the reactor with Temurin 25.
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      # The same command a developer runs; Maven downloads the pinned kind and
+      # kubectl binaries itself, so there is no KIND or kubectl setup here.
+      - name: Build and verify
+        run: ./mvnw --batch-mode clean verify
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: diagnostics
+          path: integration-tests/target/diagnostics/
+          if-no-files-found: ignore

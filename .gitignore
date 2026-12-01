@@ -1,0 +1,16 @@
+target/
+*.log
+
+# IDE and Eclipse JDT language server
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+bin/
+.vscode/
+
+# Per-worktree overrides written by .worktrees.json
+.mvn/jvm.config
+
+.DS_Store

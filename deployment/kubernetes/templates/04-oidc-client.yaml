@@ -1,0 +1,26 @@
+# The PoC client as a KeycloakOIDCClient CR (ADR 0002): created by the operator through
+# Admin API v2, in the namespace of the Keycloak CR. The workload's identity is the
+# ServiceAccount orders/orders-api, referenced cross-namespace and bound only with that
+# ServiceAccount's consent. No secretRef, no secret anywhere: the client authenticates
+# with the workload's projected ServiceAccount JWT through the "kubernetes" identity
+# provider of the realm.
+apiVersion: k8s.keycloak.org/v2alpha1
+kind: KeycloakOIDCClient
+metadata:
+  name: orders-api
+  namespace: __KEYCLOAK_NAMESPACE__
+spec:
+  keycloakCRName: keycloak
+  realm: __KEYCLOAK_REALM_NAME__
+  client:
+    # Explicit: a client created through Admin API v2 without it lands disabled, and
+    # disabled clients are excluded from the federated lookup.
+    enabled: true
+    loginFlows:
+      - SERVICE_ACCOUNT
+    auth:
+      method: federated-jwt
+      identityProvider: kubernetes
+      serviceAccountRef:
+        namespace: orders
+        name: orders-api

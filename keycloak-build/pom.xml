@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>de.taures.poc.keycloak</groupId>
+        <artifactId>keycloak-workload-identity-poc</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>keycloak-build</artifactId>
+    <packaging>pom</packaging>
+
+    <name>Keycloak Build</name>
+
+    <properties>
+        <!-- Extra arguments appended to the inner Keycloak reactor invocation, e.g. a Maven settings file. -->
+        <keycloak.build.args></keycloak.build.args>
+    </properties>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <executions>
+                    <!--
+                        1. Inner Keycloak reactor: dist tarball, operator image, CRDs and manifests.
+                        Run through bash -c so that ${keycloak.build.args} word-splits into
+                        separate arguments.
+                    -->
+                    <execution>
+                        <id>keycloak-reactor</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <executable>/bin/bash</executable>
+                            <workingDirectory>${keycloak.dir}</workingDirectory>
+                            <arguments>
+                                <argument>-c</argument>
+                                <argument>echo '>>> [keycloak-build] 1/4 building Keycloak reactor: dist tarball and operator image ${operator.image}'; exec '${keycloak.dir}/mvnw' -B -Poperator -pl :keycloak-quarkus-dist,:keycloak-operator -am package -DskipTests -Dquarkus.container-image.build=true -Dquarkus.container-image.group='${operator.image.group}' -Dquarkus.container-image.tag='${images.tag}' -Dkc.operator.keycloak.image='${keycloak.image}' -Dquarkus.kubernetes.image-pull-policy=IfNotPresent -Dquarkus.kubernetes.env.vars.kc-operator-keycloak-image-pull-policy=IfNotPresent ${keycloak.build.args}</argument>
+                            </arguments>
+                            <environmentVariables>
+                                <!--
+                                    The reactor regenerates openapi.json with Bean Validation
+                                    messages in the JVM default locale; pin it to en/US or the
+                                    Keycloak tree comes back dirty on a non-English machine.
+                                -->
+                                <MAVEN_OPTS>-Duser.language=en -Duser.country=US</MAVEN_OPTS>
+                                <JAVA_HOME>${java.home}</JAVA_HOME>
+                            </environmentVariables>
+                            <skip>${skip.keycloak.build}</skip>
+                        </configuration>
+                    </execution>
+
+                    <!-- 2. Server image from the local dist tarball, built outside the Keycloak tree. -->
+                    <execution>
+                        <id>server-image</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <executable>${project.basedir}/src/main/scripts/build-server-image.sh</executable>
+                            <arguments>
+                                <argument>${keycloak.dir}</argument>
+                                <argument>${project.build.directory}</argument>
+                                <argument>${keycloak.image}</argument>
+                            </arguments>
+                            <skip>${skip.keycloak.build}</skip>
+                        </configuration>
+                    </execution>
+
+                    <!-- 3. Manifests to a stable path for integration-tests, verified against the PoC image coordinates. -->
+                    <execution>
+                        <id>operator-manifests</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <executable>${project.basedir}/src/main/scripts/collect-operator-manifests.sh</executable>
+                            <arguments>
+                                <argument>${keycloak.dir}/operator/target/kubernetes</argument>
+                                <argument>${project.build.directory}/operator-manifests</argument>
+                                <argument>${operator.image}</argument>
+                                <argument>${keycloak.image}</argument>
+                                <argument>${skip.keycloak.build}</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+
+                    <!-- 4. With -Pskip-keycloak the images are not rebuilt; they must already exist in Docker. -->
+                    <execution>
+                        <id>check-images</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <executable>${project.basedir}/src/main/scripts/check-images.sh</executable>
+                            <arguments>
+                                <argument>${skip.keycloak.build}</argument>
+                                <argument>${keycloak.image}</argument>
+                                <argument>${operator.image}</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <!--
+            The fork's own tests. The inner Keycloak reactor build above passes
+            -DskipTests, so nothing of the fork runs in ./mvnw clean verify; this
+            profile fills that gap for the tests that need no cluster:
+
+              - the Keycloak Operator's unit tests: everything under
+                operator/src/test except org.keycloak.operator.testsuite.integration
+                (those need a real cluster);
+              - the Admin API v2 tests the fork's commits touch:
+                ClientApiV2Test, ClientPolicyAutoConfigureV2Test, InteropTest, the three client-validation
+                subclasses that inherit the fork's federated-client-auth cases,
+                and OIDCClientModelMapperTest, run as upstream runs them
+                (./mvnw verify -pl rest/admin-v2/tests, the Keycloak test
+                framework against the quarkus distribution on dev-mem H2).
+
+            One inner reactor invocation builds the needed modules (-am) and runs
+            only that selection: the -Dtest filter includes the operator's own
+            packages and the touched Admin v2 classes, excludes the operator's
+            integration package, and failIfNoSpecifiedTests=false leaves every
+            other module of the -am set at zero tests. The server and operator
+            images are not built, so this profile needs no Docker. A developer
+            and CI run the same command: ./mvnw -pl keycloak-build -Pfork-tests verify
+        -->
+        <profile>
+            <id>fork-tests</id>
+            <properties>
+                <skip.keycloak.build>true</skip.keycloak.build>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>3.5.0</version>
+                        <executions>
+                            <!--
+                                No manifests and no images are built here, so collecting
+                                and checking them would fail on a fresh checkout (CI).
+                            -->
+                            <execution>
+                                <id>operator-manifests</id>
+                                <configuration>
+                                    <skip>true</skip>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>check-images</id>
+                                <configuration>
+                                    <skip>true</skip>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>fork-tests</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <executable>/bin/bash</executable>
+                                    <workingDirectory>${keycloak.dir}</workingDirectory>
+                                    <arguments>
+                                        <argument>-c</argument>
+                                        <argument>echo '>>> [keycloak-build] running the fork tests: operator unit tests and Admin v2 federated client authentication'; exec '${keycloak.dir}/mvnw' -B -Poperator -pl :keycloak-operator,rest/admin-v2/tests,:keycloak-quarkus-dist -am verify -Dtest='org.keycloak.operator.**,!org.keycloak.operator.testsuite.integration.**,ClientApiV2Test,ClientPolicyAutoConfigureV2Test,InteropTest,OIDCClientModelMapperTest,PostClientValidationTest,PutClientValidationTest,PatchClientValidationTest' -Dsurefire.failIfNoSpecifiedTests=false ${keycloak.build.args}</argument>
+                                    </arguments>
+                                    <environmentVariables>
+                                        <MAVEN_OPTS>-Duser.language=en -Duser.country=US</MAVEN_OPTS>
+                                        <JAVA_HOME>${java.home}</JAVA_HOME>
+                                    </environmentVariables>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>

@@ -1,0 +1,60 @@
+# The Keycloak CR and the NodePort Service that exposes it on the host.
+apiVersion: k8s.keycloak.org/v2beta1
+kind: Keycloak
+metadata:
+  name: keycloak
+  namespace: __KEYCLOAK_NAMESPACE__
+spec:
+  instances: 1
+  bootstrapAdmin:
+    service:
+      # The KeycloakOIDCClient path needs a machine credential for the Admin API: the
+      # operator's client controllers authenticate with this bootstrap admin service
+      # client (client-id / client-secret keys of the Secret, which deploy.sh creates
+      # with a generated secret). The initial admin Secret stays for the humans.
+      secret: keycloak-admin
+  db:
+    vendor: postgres
+    host: postgres-db
+    database: keycloak
+    usernameSecret:
+      name: keycloak-db-secret
+      key: username
+    passwordSecret:
+      name: keycloak-db-secret
+      key: password
+  http:
+    # Plain HTTP: the NodePort is bound to 127.0.0.1 only, so this is a local-loopback exposure.
+    httpEnabled: true
+  hostname:
+    # Fixed hostname equal to the in-cluster service URL of this Keycloak (the operator's
+    # Service is named "<CR name>-service"). The expected audience of a federated assertion
+    # is the realm issuer URL, which is built from this hostname; pinning it means the issuer
+    # no longer depends on the Host header of the request, and the tests call the token
+    # endpoint through the NodePort under a different host.
+    hostname: __KEYCLOAK_HOSTNAME__
+  features:
+    enabled:
+      # Needed by the later KeycloakOIDCClient slice; enabled from the start so the Keycloak
+      # CR never has to roll.
+      - client-admin-api:v2
+---
+# Host-facing NodePort Service selecting the Keycloak pods. KIND maps 127.0.0.1:<host port>
+# to this NodePort (see deployment/kind/cluster.yaml), so the tests on the host reach Keycloak
+# through http://127.0.0.1:<host port> while everything in the cluster, including the demo's
+# assertion audience, uses the fixed service URL above.
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak-nodeport
+  namespace: __KEYCLOAK_NAMESPACE__
+spec:
+  type: NodePort
+  selector:
+    app: keycloak
+    app.kubernetes.io/instance: keycloak
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      nodePort: __KEYCLOAK_NODE_PORT__

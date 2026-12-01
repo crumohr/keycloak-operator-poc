@@ -1,0 +1,4 @@
+[submodule "keycloak"]
+	path = keycloak
+	url = https://github.com/crumohr/keycloak.git
+	branch = poc/kubernetes-workload-identity

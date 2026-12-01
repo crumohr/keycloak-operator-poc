@@ -1,0 +1,380 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>de.taures.poc.keycloak</groupId>
+        <artifactId>keycloak-workload-identity-poc</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>integration-tests</artifactId>
+    <packaging>jar</packaging>
+    <name>Integration tests and E2E security tests</name>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Cluster shape; the defaults are mirrored in deployment/kind/cluster.yaml
+             and the scripts' own defaults. Host port -> NodePort, on 127.0.0.1. -->
+        <kind.cluster.name>keycloak-poc</kind.cluster.name>
+        <kind.keycloak.hostPort>30080</kind.keycloak.hostPort>
+        <kind.keycloak.nodePort>18080</kind.keycloak.nodePort>
+        <kind.demo.hostPort>30081</kind.demo.hostPort>
+        <kind.demo.nodePort>18081</kind.demo.nodePort>
+        <!-- Images to load into the cluster, comma-separated. The three images of this
+             PoC by default; empty remains valid for a hand-managed cluster. -->
+        <kind.images>${keycloak.image},${operator.image},${demo.image}</kind.images>
+
+        <!--
+            Deployment shape, passed to deployment/kubernetes/deploy.sh and to the tests
+            as system properties. The fixed hostname equals the in-cluster URL of the
+            operator's Service (named "<Keycloak CR name>-service"); the realm issuer URL
+            built from it is the audience the federated assertion must carry.
+        -->
+        <keycloak.namespace>keycloak</keycloak.namespace>
+        <keycloak.hostname>http://keycloak-service.${keycloak.namespace}.svc:8080</keycloak.hostname>
+        <keycloak.realm.name>platform</keycloak.realm.name>
+        <keycloak.realm.url>${keycloak.hostname}/realms/${keycloak.realm.name}</keycloak.realm.url>
+        <demo.namespace>orders</demo.namespace>
+
+        <!-- JUnit tag excluded unless -Pextended: the token-renewal test waits out a
+             kubelet rotation and takes about eight minutes. -->
+        <it.excluded.groups>extended</it.excluded.groups>
+
+        <!--
+            Pinned tools. kind comes from the GitHub releases of
+            kubernetes-sigs/kind, kubectl from dl.k8s.io with the same
+            Kubernetes minor as the pinned node image. Checksums from the
+            official sources: the kind-<platform>.sha256sum release assets and
+            dl.k8s.io .../bin/<platform>/kubectl.sha256.
+        -->
+        <kind.version>v0.33.0</kind.version>
+        <kind.node.image>kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5</kind.node.image>
+        <kubectl.version>v1.37.1</kubectl.version>
+
+        <!-- Kubelet log verbosity for the cluster template, empty by default (the
+             kubelet's own default). 4 makes the kubelet log every pod resync's
+             projected-volume remount and every failed token request - the evidence
+             a stalled projected-token rotation leaves behind at lower verbosity. -->
+        <kind.kubelet.verbosity></kind.kubelet.verbosity>
+
+        <kind.tools.dir>${project.build.directory}/tools</kind.tools.dir>
+        <kind.kubeconfig>${project.build.directory}/kind/kubeconfig</kind.kubeconfig>
+        <!-- collect-diagnostics.sh stamps one UTC-named subdirectory per run
+             beneath this, so a later run cannot overwrite a failed run's
+             evidence. -->
+        <kind.diag.dir>${project.build.directory}/diagnostics</kind.diag.dir>
+        <kind.scripts.dir>${project.basedir}/../deployment/kind</kind.scripts.dir>
+        <kubernetes.scripts.dir>${project.basedir}/../deployment/kubernetes</kubernetes.scripts.dir>
+        <!-- CRDs and the operator Deployment collected by keycloak-build; a worktree starts
+             with an empty target/, which is why the gates always build keycloak-build too. -->
+        <operator.manifests.dir>${project.basedir}/../keycloak-build/target/operator-manifests</operator.manifests.dir>
+    </properties>
+
+    <!--
+        Same Quarkus platform BOM as the pinned Keycloak source tree and the demo app; it
+        manages the fabric8 Kubernetes client and Jackson the tests use.
+    -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>io.quarkus.platform</groupId>
+                <artifactId>quarkus-bom</artifactId>
+                <version>${quarkus.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.fabric8</groupId>
+            <artifactId>kubernetes-client</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <profiles>
+        <!-- Tool URLs and checksums per host platform; exactly one is active. -->
+        <profile>
+            <id>tools-darwin-arm64</id>
+            <activation>
+                <os>
+                    <family>mac</family>
+                    <arch>aarch64</arch>
+                </os>
+            </activation>
+            <properties>
+                <kind.asset.suffix>darwin-arm64</kind.asset.suffix>
+                <kind.asset.sha256>0c8c7dbe5e23594a198b786c4bc13dacc101fa6196b0cb0b23a1ca44e61f4b4f</kind.asset.sha256>
+                <kubectl.asset.suffix>darwin/arm64</kubectl.asset.suffix>
+                <kubectl.asset.sha256>fd65982c97ddad3106754b69ffa196d0e543aa591930ae52aed1adfb92f8c77f</kubectl.asset.sha256>
+            </properties>
+        </profile>
+        <profile>
+            <id>tools-darwin-amd64</id>
+            <activation>
+                <os>
+                    <family>mac</family>
+                    <arch>x86_64</arch>
+                </os>
+            </activation>
+            <properties>
+                <kind.asset.suffix>darwin-amd64</kind.asset.suffix>
+                <kind.asset.sha256>5a99f26f57246dc9319dd294803313197a0f34d33c525b3ea8b655db5916ece0</kind.asset.sha256>
+                <kubectl.asset.suffix>darwin/amd64</kubectl.asset.suffix>
+                <kubectl.asset.sha256>6851381c486ff6edd691623e3d65c87cb9a5b02887ff8fbbb38d8a031b748387</kubectl.asset.sha256>
+            </properties>
+        </profile>
+        <profile>
+            <id>tools-linux-amd64</id>
+            <activation>
+                <os>
+                    <family>linux</family>
+                    <arch>amd64</arch>
+                </os>
+            </activation>
+            <properties>
+                <kind.asset.suffix>linux-amd64</kind.asset.suffix>
+                <kind.asset.sha256>aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d</kind.asset.sha256>
+                <kubectl.asset.suffix>linux/amd64</kubectl.asset.suffix>
+                <kubectl.asset.sha256>65691ff77eb6fa44c908b77a1082c9f092c3b9733b5cefabec0d1104890e21a8</kubectl.asset.sha256>
+            </properties>
+        </profile>
+        <profile>
+            <id>tools-linux-arm64</id>
+            <activation>
+                <os>
+                    <family>linux</family>
+                    <arch>aarch64</arch>
+                </os>
+            </activation>
+            <properties>
+                <kind.asset.suffix>linux-arm64</kind.asset.suffix>
+                <kind.asset.sha256>20022bee6cfcd5086cb7234d218e3454e6090022f2a8f55d1fa7fcf42c3867a2</kind.asset.sha256>
+                <kubectl.asset.suffix>linux/arm64</kubectl.asset.suffix>
+                <kubectl.asset.sha256>ff749f4b78d9c4f1ec87307df9b50119ed819e2094aa9810cb9acffc3286c8c7</kubectl.asset.sha256>
+            </properties>
+        </profile>
+        <!-- Includes the token-renewal test (JUnit tag "extended"): it waits out a kubelet
+             rotation of the projected token and takes about eight minutes. The sentinel tag
+             matches nothing, so with this profile no test is excluded. -->
+        <profile>
+            <id>extended</id>
+            <properties>
+                <it.excluded.groups>no-test-carries-this-tag</it.excluded.groups>
+            </properties>
+        </profile>
+    </profiles>
+
+    <build>
+        <plugins>
+            <!-- kind and kubectl are not prerequisites: download the pinned,
+                 SHA-256-verified binaries for the host platform. The plugin
+                 caches them in ~/.m2/repository/.cache/download-maven-plugin, so
+                 clean does not re-download and CI keeps them with the Maven
+                 cache. kind.skip=true (-Pexternal-cluster) skips this too. -->
+            <plugin>
+                <groupId>io.github.download-maven-plugin</groupId>
+                <artifactId>download-maven-plugin</artifactId>
+                <version>2.1.0</version>
+                <executions>
+                    <execution>
+                        <id>download-kind</id>
+                        <phase>pre-integration-test</phase>
+                        <goals>
+                            <goal>wget</goal>
+                        </goals>
+                        <configuration>
+                            <url>https://github.com/kubernetes-sigs/kind/releases/download/${kind.version}/kind-${kind.asset.suffix}</url>
+                            <outputDirectory>${kind.tools.dir}</outputDirectory>
+                            <outputFileName>kind</outputFileName>
+                            <sha256>${kind.asset.sha256}</sha256>
+                            <outputFilePermissions>+x</outputFilePermissions>
+                            <alwaysVerifyChecksum>true</alwaysVerifyChecksum>
+                            <skip>${kind.skip}</skip>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>download-kubectl</id>
+                        <phase>pre-integration-test</phase>
+                        <goals>
+                            <goal>wget</goal>
+                        </goals>
+                        <configuration>
+                            <url>https://dl.k8s.io/release/${kubectl.version}/bin/${kubectl.asset.suffix}/kubectl</url>
+                            <outputDirectory>${kind.tools.dir}</outputDirectory>
+                            <outputFileName>kubectl</outputFileName>
+                            <sha256>${kubectl.asset.sha256}</sha256>
+                            <outputFilePermissions>+x</outputFilePermissions>
+                            <alwaysVerifyChecksum>true</alwaysVerifyChecksum>
+                            <skip>${kind.skip}</skip>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- Cluster lifecycle; same-phase executions run in declaration
+                 order: create before load, diagnostics before delete. -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.6.4</version>
+                <executions>
+                    <execution>
+                        <id>kind-create-cluster</id>
+                        <phase>pre-integration-test</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <executable>${kind.scripts.dir}/create-cluster.sh</executable>
+                            <skip>${kind.skip}</skip>
+                            <environmentVariables>
+                                <KIND_BIN>${kind.tools.dir}/kind</KIND_BIN>
+                                <KUBECTL_BIN>${kind.tools.dir}/kubectl</KUBECTL_BIN>
+                                <KUBECONFIG>${kind.kubeconfig}</KUBECONFIG>
+                                <KIND_CLUSTER_NAME>${kind.cluster.name}</KIND_CLUSTER_NAME>
+                                <KIND_CONFIG>${kind.scripts.dir}/cluster.yaml</KIND_CONFIG>
+                                <KIND_KEYCLOAK_HOST_PORT>${kind.keycloak.hostPort}</KIND_KEYCLOAK_HOST_PORT>
+                                <KIND_KEYCLOAK_NODE_PORT>${kind.keycloak.nodePort}</KIND_KEYCLOAK_NODE_PORT>
+                                <KIND_DEMO_HOST_PORT>${kind.demo.hostPort}</KIND_DEMO_HOST_PORT>
+                                <KIND_DEMO_NODE_PORT>${kind.demo.nodePort}</KIND_DEMO_NODE_PORT>
+                                <KIND_NODE_IMAGE>${kind.node.image}</KIND_NODE_IMAGE>
+                                <KIND_KUBELET_VERBOSITY>${kind.kubelet.verbosity}</KIND_KUBELET_VERBOSITY>
+                            </environmentVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>kind-load-images</id>
+                        <phase>pre-integration-test</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <executable>${kind.scripts.dir}/load-images.sh</executable>
+                            <skip>${kind.skip}</skip>
+                            <environmentVariables>
+                                <KIND_BIN>${kind.tools.dir}/kind</KIND_BIN>
+                                <KIND_CLUSTER_NAME>${kind.cluster.name}</KIND_CLUSTER_NAME>
+                                <KIND_IMAGES>${kind.images}</KIND_IMAGES>
+                            </environmentVariables>
+                        </configuration>
+                    </execution>
+                    <!-- Deploy operator, Keycloak, realm and demo workload into the cluster
+                         created and loaded above. The script sources the KIND failure trap
+                         itself, so a deploy failure leaves diagnostics, not an orphan. -->
+                    <execution>
+                        <id>kubernetes-deploy</id>
+                        <phase>pre-integration-test</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <executable>${kubernetes.scripts.dir}/deploy.sh</executable>
+                            <skip>${kind.skip}</skip>
+                            <environmentVariables>
+                                <!-- KIND_BIN lets lib.sh's failure trap delete the cluster
+                                     when a deploy step fails; DIAG_DIR makes the same
+                                     diagnostics directory reach that trap's collection. -->
+                                <KIND_BIN>${kind.tools.dir}/kind</KIND_BIN>
+                                <DIAG_DIR>${kind.diag.dir}</DIAG_DIR>
+                                <KUBECTL_BIN>${kind.tools.dir}/kubectl</KUBECTL_BIN>
+                                <KUBECONFIG>${kind.kubeconfig}</KUBECONFIG>
+                                <KIND_CLUSTER_NAME>${kind.cluster.name}</KIND_CLUSTER_NAME>
+                                <OPERATOR_MANIFESTS_DIR>${operator.manifests.dir}</OPERATOR_MANIFESTS_DIR>
+                                <RENDER_DIR>${project.build.directory}/kubernetes</RENDER_DIR>
+                                <DEMO_IMAGE>${demo.image}</DEMO_IMAGE>
+                                <KEYCLOAK_NAMESPACE>${keycloak.namespace}</KEYCLOAK_NAMESPACE>
+                                <KEYCLOAK_HOSTNAME>${keycloak.hostname}</KEYCLOAK_HOSTNAME>
+                                <KEYCLOAK_REALM_NAME>${keycloak.realm.name}</KEYCLOAK_REALM_NAME>
+                                <KEYCLOAK_REALM_URL>${keycloak.realm.url}</KEYCLOAK_REALM_URL>
+                                <KEYCLOAK_NODE_PORT>${kind.keycloak.nodePort}</KEYCLOAK_NODE_PORT>
+                                <KIND_KEYCLOAK_HOST_PORT>${kind.keycloak.hostPort}</KIND_KEYCLOAK_HOST_PORT>
+                                <DEMO_NODE_PORT>${kind.demo.nodePort}</DEMO_NODE_PORT>
+                                <KIND_DEMO_HOST_PORT>${kind.demo.hostPort}</KIND_DEMO_HOST_PORT>
+                            </environmentVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>kind-collect-diagnostics</id>
+                        <phase>post-integration-test</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <executable>${kind.scripts.dir}/collect-diagnostics.sh</executable>
+                            <skip>${kind.skip}</skip>
+                            <environmentVariables>
+                                <KIND_BIN>${kind.tools.dir}/kind</KIND_BIN>
+                                <KUBECTL_BIN>${kind.tools.dir}/kubectl</KUBECTL_BIN>
+                                <KUBECONFIG>${kind.kubeconfig}</KUBECONFIG>
+                                <KIND_CLUSTER_NAME>${kind.cluster.name}</KIND_CLUSTER_NAME>
+                                <DIAG_DIR>${kind.diag.dir}</DIAG_DIR>
+                            </environmentVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>kind-delete-cluster</id>
+                        <phase>post-integration-test</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <executable>${kind.scripts.dir}/delete-cluster.sh</executable>
+                            <skip>${kind.skip}</skip>
+                            <environmentVariables>
+                                <KIND_BIN>${kind.tools.dir}/kind</KIND_BIN>
+                                <KUBECONFIG>${kind.kubeconfig}</KUBECONFIG>
+                                <KIND_CLUSTER_NAME>${kind.cluster.name}</KIND_CLUSTER_NAME>
+                                <KIND_KEEP>${kind.keep}</KIND_KEEP>
+                            </environmentVariables>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- E2E tests. The kubeconfig, the two host-port URLs and the realm issuer URL
+                 (the audience of a federated assertion) go in as system properties; the
+                 token-renewal test is tagged "extended" and runs only with -Pextended. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <version>3.6.0</version>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                        <configuration>
+                            <systemPropertyVariables>
+                                <kubeconfig>${kind.kubeconfig}</kubeconfig>
+                                <keycloak.url>http://127.0.0.1:${kind.keycloak.hostPort}</keycloak.url>
+                                <demo.url>http://127.0.0.1:${kind.demo.hostPort}</demo.url>
+                                <keycloak.realm.url>${keycloak.realm.url}</keycloak.realm.url>
+                                <keycloak.realm.name>${keycloak.realm.name}</keycloak.realm.name>
+                                <keycloak.namespace>${keycloak.namespace}</keycloak.namespace>
+                                <demo.namespace>${demo.namespace}</demo.namespace>
+                            </systemPropertyVariables>
+                            <excludedGroups>${it.excluded.groups}</excludedGroups>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

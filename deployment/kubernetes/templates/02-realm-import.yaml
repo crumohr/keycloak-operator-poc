@@ -1,0 +1,27 @@
+# Realm "platform" with the Kubernetes identity provider. The PoC client is no longer
+# defined here: since the KeycloakOIDCClient slice it is created by the operator through
+# Admin API v2 (04-oidc-client.yaml), so the declarative consent path is exercised
+# end to end.
+#
+# A realm created while client-auth-federated and kubernetes-service-accounts are enabled
+# (both DEFAULT features) gets the federated-jwt execution in its built-in clients
+# authentication flow, so the operator-created client works in this realm without
+# any flow configuration of its own.
+apiVersion: k8s.keycloak.org/v2beta1
+kind: KeycloakRealmImport
+metadata:
+  name: platform
+  namespace: __KEYCLOAK_NAMESPACE__
+spec:
+  keycloakCRName: keycloak
+  realm:
+    realm: __KEYCLOAK_REALM_NAME__
+    enabled: true
+    identityProviders:
+      - alias: kubernetes
+        providerId: kubernetes
+        enabled: true
+        config:
+          # The KIND cluster's ServiceAccount issuer. Read at deploy time from
+          # /.well-known/openid-configuration; never assumed.
+          issuer: __K8S_ISSUER__

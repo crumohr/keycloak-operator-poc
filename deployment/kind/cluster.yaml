@@ -1,0 +1,59 @@
+# KIND cluster for the Keycloak workload-identity PoC.
+#
+# create-cluster.sh resolves the __*__ placeholders from the environment
+# (Maven passes them from the kind.* properties in integration-tests/pom.xml;
+# hand users get the same defaults as the scripts):
+#
+#   __CLUSTER_NAME__              keycloak-poc
+#   __KEYCLOAK_HOST_PORT__        30080  (tests reach Keycloak here on 127.0.0.1)
+#   __KEYCLOAK_NODE_PORT__        18080  (NodePort Service of the deploy slice)
+#   __DEMO_HOST_PORT__            30081
+#   __DEMO_NODE_PORT__            18081
+#   __KIND_NODE_IMAGE__           kindest/node:v1.37.0@sha256:a1ed56...  (the
+#                                 digest the kind release lists; the
+#                                 kind.node.image property in
+#                                 integration-tests/pom.xml is authoritative)
+#   __KUBELET_VERBOSITY__         unset  (optional kubelet log verbosity, e.g. 4;
+#                                 the InitConfiguration patch below is removed
+#                                 from the config when unset)
+#
+# Node image pinned by digest as listed by the kind release:
+# https://github.com/kubernetes-sigs/kind/releases/tag/v0.33.0
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: __CLUSTER_NAME__
+# The two NodePorts sit below the default service-node-port-range (30000-32767),
+# so the API server must accept 18000-32767 or the deploy slice cannot create
+# NodePort Services on 18080/18081.
+kubeadmConfigPatches:
+  - |
+    kind: ClusterConfiguration
+    apiServer:
+      extraArgs:
+        service-node-port-range: 18000-32767
+  # Kubelet verbosity, only when requested: create-cluster.sh removes this whole
+  # block unless KIND_KUBELET_VERBOSITY is set (Maven passes it from the
+  # kind.kubelet.verbosity property). Verbosity 4 makes the kubelet log every pod
+  # resync's projected-volume remount ("Starting operationExecutor.MountVolume
+  # ... remount was requested", "Setting up volume") and every failed token
+  # request ("Couldn't update token") - a stalled rotation of a projected token is
+  # invisible at the default verbosity.
+  # kubelet-verbosity:begin
+  - |
+    kind: InitConfiguration
+    nodeRegistration:
+      kubeletExtraArgs:
+        v: "__KUBELET_VERBOSITY__"
+  # kubelet-verbosity:end
+nodes:
+  - role: control-plane
+    image: __KIND_NODE_IMAGE__
+    extraPortMappings:
+      - listenAddress: "127.0.0.1"
+        hostPort: __KEYCLOAK_HOST_PORT__
+        containerPort: __KEYCLOAK_NODE_PORT__
+        protocol: TCP
+      - listenAddress: "127.0.0.1"
+        hostPort: __DEMO_HOST_PORT__
+        containerPort: __DEMO_NODE_PORT__
+        protocol: TCP

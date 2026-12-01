@@ -1,0 +1,4 @@
+{
+  "copy": [],
+  "append": { ".mvn/jvm.config": ["-Dkeycloak.dir={repo}/keycloak"] }
+}
