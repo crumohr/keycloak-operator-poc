@@ -1,6 +1,8 @@
 # Keycloak Kubernetes Workload Identity PoC
 
-> **Status:** runs end to end locally (`./mvnw clean verify`, KIND). The Keycloak fork is
+[![e2e](https://github.com/crumohr/keycloak-operator-poc/actions/workflows/e2e.yml/badge.svg?branch=master)](https://github.com/crumohr/keycloak-operator-poc/actions/workflows/e2e.yml)
+
+> **Status:** runs end to end locally and in GitHub Actions (`./mvnw clean verify`, KIND). The Keycloak fork is
 > [`crumohr/keycloak`](https://github.com/crumohr/keycloak/tree/poc/kubernetes-workload-identity),
 > branch `poc/kubernetes-workload-identity`, rebased onto upstream `main` of 1 December 2026. Decisions:
 > [docs/adr/](docs/adr/), [docs/security-review.md](docs/security-review.md).
@@ -300,5 +302,5 @@ upload the diagnostics on failure.
 [`.github/workflows/renewal.yml`](.github/workflows/renewal.yml) runs nightly at 02:17 UTC (and
 on demand): the full build with `-Pextended` and `-Dkind.kubelet.verbosity=4`, with the
 diagnostics of every run – passing or not – kept as an artifact for 14 days, because the
-baseline of a healthy rotation is what a future failure is compared against. Neither workflow
-has run yet: the repository and the Keycloak fork are not pushed.
+baseline of a healthy rotation is what a future failure is compared against. Both jobs of
+`e2e.yml` are green since 1 December 2026; `renewal.yml` runs from its first scheduled night on.
